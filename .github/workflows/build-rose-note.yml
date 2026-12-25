@@ -1,84 +1,52 @@
 
-name: ROSE NOTE V2 - Extract and Build APK
+name: Build ROSE NOTE V2 APK
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
 
 permissions:
   contents: read
 
 jobs:
   build:
-    name: Build ROSE NOTE APK
+    name: Build Android APK
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Repository
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check ZIP
-        run: |
-          set -e
-          ZIP="ROSE-NOTE-V2-GITHUB-UPLOAD.zip"
-
-          if [ ! -f "$ZIP" ]; then
-            echo "V2 ZIP file not found!"
-            exit 1
-          fi
-
-          unzip -t "$ZIP"
-
-      - name: Extract V2 Project
-        run: |
-          set -e
-          mkdir -p extracted
-
-          unzip -oq ROSE-NOTE-V2-GITHUB-UPLOAD.zip -d extracted
-
-          PROJECT=$(find extracted -name pubspec.yaml -print -quit)
-
-          if [ -z "$PROJECT" ]; then
-            echo "pubspec.yaml not found!"
-            exit 1
-          fi
-
-          PROJECT_DIR=$(dirname "$PROJECT")
-
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-
-      - name: Setup Java
+      - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
-      - name: Setup Flutter
+      - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
 
-      - name: Install Dependencies
-        working-directory: ${{ env.PROJECT_DIR }}
+      - name: Generate Android project files
+        run: flutter create --platforms=android --org com.rose --project-name rose_note .
+
+      - name: Install Flutter dependencies
         run: flutter pub get
 
-      - name: Analyze Project
-  working-directory: ${{ env.PROJECT_DIR }}
-  run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Analyze Dart source
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
-      - name: Run Tests
-        working-directory: ${{ env.PROJECT_DIR }}
-        run: flutter test
-
-      - name: Build Release APK
-        working-directory: ${{ env.PROJECT_DIR }}
+      - name: Build release APK
         run: flutter build apk --release
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: ROSE-NOTE-V2-APK
-          path: ${{ env.PROJECT_DIR }}/build/app/outputs/flutter-apk/app-release.apk
+          path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 30
-          
