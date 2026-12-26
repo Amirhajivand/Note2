@@ -13,7 +13,21 @@ jobs:
     timeout-minutes: 20
 
     steps:
-      # 1. Checkout repository using PAT
+      - name: Check GitHub token
+        shell: bash
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${GH_PAT:-}" ]; then
+            echo "::error::GH_PAT secret is missing."
+            echo "Create GH_PAT in Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+
+          echo "GitHub token is configured."
+
       - name: Checkout main
         uses: actions/checkout@v4
         with:
@@ -21,18 +35,16 @@ jobs:
           token: ${{ secrets.GH_PAT }}
           fetch-depth: 0
 
-      # 2. Verify uploaded ZIP
       - name: Verify source ZIP
         shell: bash
         run: |
           set -euo pipefail
 
-          test -f "ROSE_NOTE_FINAL_SOURCE.zip"
+          test -f ROSE_NOTE_FINAL_SOURCE.zip
 
           echo "Source ZIP found."
 
-      # 3. Extract ZIP
-      - name: Extract ZIP safely
+      - name: Extract ZIP
         shell: bash
         run: |
           set -euo pipefail
@@ -41,18 +53,19 @@ jobs:
 
           mkdir -p "$TEMP_DIR"
 
-          unzip -q "ROSE_NOTE_FINAL_SOURCE.zip" -d "$TEMP_DIR"
+          unzip -q ROSE_NOTE_FINAL_SOURCE.zip -d "$TEMP_DIR"
 
-          test -f "$TEMP_DIR/rose_note/pubspec.yaml"
-          test -f "$TEMP_DIR/rose_note/lib/main.dart"
-          test -f "$TEMP_DIR/rose_note/.github/workflows/build_android.yml"
-          test -f "$TEMP_DIR/rose_note/scripts/configure_android.py"
-          test -f "$TEMP_DIR/rose_note/scripts/qa_static.py"
-          test -f "$TEMP_DIR/rose_note/scripts/test_android_config.py"
+          SOURCE="$TEMP_DIR/rose_note"
+
+          test -f "$SOURCE/pubspec.yaml"
+          test -f "$SOURCE/lib/main.dart"
+          test -f "$SOURCE/.github/workflows/build_android.yml"
+          test -f "$SOURCE/scripts/configure_android.py"
+          test -f "$SOURCE/scripts/qa_static.py"
+          test -f "$SOURCE/scripts/test_android_config.py"
 
           echo "ZIP structure verified."
 
-      # 4. Copy project to repository root
       - name: Install project files
         shell: bash
         run: |
@@ -66,29 +79,21 @@ jobs:
           test -f lib/main.dart
           test -f .github/workflows/build_android.yml
 
-          echo "Project files installed."
+          echo "Project installed."
 
-      # 5. Remove uploaded ZIP
-      - name: Remove source ZIP
+      - name: Remove uploaded ZIP
         shell: bash
         run: |
           set -euo pipefail
 
           rm -f ROSE_NOTE_FINAL_SOURCE.zip
 
-          echo "Source ZIP removed."
-
-      # 6. Configure Git
       - name: Configure Git
-        shell: bash
         run: |
-          set -euo pipefail
-
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-      # 7. Commit and push
-      - name: Commit extracted source
+      - name: Commit and push
         shell: bash
         env:
           GH_PAT: ${{ secrets.GH_PAT }}
@@ -109,8 +114,7 @@ jobs:
 
           git push origin HEAD:main
 
-      # 8. Verify final repository
-      - name: Verify final repository structure
+      - name: Verify project
         shell: bash
         run: |
           set -euo pipefail
@@ -119,9 +123,5 @@ jobs:
           test -f lib/main.dart
           test -f .github/workflows/build_android.yml
           test -f scripts/configure_android.py
-          test -f scripts/qa_static.py
-          test -f scripts/test_android_config.py
 
-          echo "================================"
-          echo "ROSE NOTE SOURCE INSTALLED"
-          echo "================================"
+          echo "ROSE NOTE source successfully installed."
