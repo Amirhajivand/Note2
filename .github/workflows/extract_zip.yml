@@ -1,127 +1,80 @@
-name: Extract ROSE NOTE Source into main
+name: Extract ROSE NOTE ZIP
 
 on:
   workflow_dispatch:
+    inputs:
+      zip_path:
+        description: 'Path to ZIP inside the repo'
+        required: true
+        default: 'rose_note.zip'
+  push:
+    paths:
+      - 'rose_note.zip'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   extract:
-    name: Extract Project ZIP
+    name: Extract ZIP and verify
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
 
     steps:
-      - name: Check GitHub token
-        shell: bash
-        env:
-          GH_PAT: ${{ secrets.GH_PAT }}
-        run: |
-          set -euo pipefail
-
-          if [ -z "${GH_PAT:-}" ]; then
-            echo "::error::GH_PAT secret is missing."
-            echo "Create GH_PAT in Settings > Secrets and variables > Actions."
-            exit 1
-          fi
-
-          echo "GitHub token is configured."
-
-      - name: Checkout main
+      - name: Checkout
         uses: actions/checkout@v4
-        with:
-          ref: main
-          token: ${{ secrets.GH_PAT }}
-          fetch-depth: 0
 
-      - name: Verify source ZIP
-        shell: bash
+      - name: Check ZIP exists
         run: |
           set -euo pipefail
-
-          test -f ROSE_NOTE_FINAL_SOURCE.zip
-
-          echo "Source ZIP found."
+          ZIP="${{ github.event.inputs.zip_path || 'rose_note.zip' }}"
+          test -f "$ZIP"
+          test -s "$ZIP"
+          ls -lh "$ZIP"
+          echo "ZIP=$ZIP" >> "$GITHUB_ENV"
 
       - name: Extract ZIP
-        shell: bash
         run: |
           set -euo pipefail
+          rm -rf extracted
+          mkdir -p extracted
+          unzip -q "$ZIP" -d extracted
+          echo "Extracted tree:"
+          find extracted -maxdepth 3 -type d | head -50
 
-          TEMP_DIR="$RUNNER_TEMP/rose_note_extract"
-
-          mkdir -p "$TEMP_DIR"
-
-          unzip -q ROSE_NOTE_FINAL_SOURCE.zip -d "$TEMP_DIR"
-
-          SOURCE="$TEMP_DIR/rose_note"
-
-          test -f "$SOURCE/pubspec.yaml"
-          test -f "$SOURCE/lib/main.dart"
-          test -f "$SOURCE/.github/workflows/build_android.yml"
-          test -f "$SOURCE/scripts/configure_android.py"
-          test -f "$SOURCE/scripts/qa_static.py"
-          test -f "$SOURCE/scripts/test_android_config.py"
-
-          echo "ZIP structure verified."
-
-      - name: Install project files
-        shell: bash
+      - name: Detect project root
         run: |
           set -euo pipefail
-
-          SOURCE="$RUNNER_TEMP/rose_note_extract/rose_note"
-
-          cp -a "$SOURCE/." .
-
-          test -f pubspec.yaml
-          test -f lib/main.dart
-          test -f .github/workflows/build_android.yml
-
-          echo "Project installed."
-
-      - name: Remove uploaded ZIP
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          rm -f ROSE_NOTE_FINAL_SOURCE.zip
-
-      - name: Configure Git
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-      - name: Commit and push
-        shell: bash
-        env:
-          GH_PAT: ${{ secrets.GH_PAT }}
-        run: |
-          set -euo pipefail
-
-          git add -A
-
-          if git diff --cached --quiet; then
-            echo "No changes to commit."
-            exit 0
+          if [ -f extracted/pubspec.yaml ]; then
+            ROOT="extracted"
+          elif [ -f extracted/rose_note/pubspec.yaml ]; then
+            ROOT="extracted/rose_note"
+          else
+            ROOT="$(find extracted -name pubspec.yaml -type f | head -1 | xargs dirname)"
           fi
+          test -n "$ROOT"
+          test -f "$ROOT/pubspec.yaml"
+          echo "PROJECT_ROOT=$ROOT" >> "$GITHUB_ENV"
+          echo "Project root: $ROOT"
 
-          git commit -m "Install ROSE NOTE source project"
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
 
-          git remote set-url origin \
-            "https://x-access-token:${GH_PAT}@github.com/${GITHUB_REPOSITORY}.git"
+      - name: Install dependencies
+        working-directory: ${{ env.PROJECT_ROOT }}
+        run: flutter pub get
 
-          git push origin HEAD:main
+      - name: Run tests
+        working-directory: ${{ env.PROJECT_ROOT }}
+        run: flutter test
 
-      - name: Verify project
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          test -f pubspec.yaml
-          test -f lib/main.dart
-          test -f .github/workflows/build_android.yml
-          test -f scripts/configure_android.py
-
-          echo "ROSE NOTE source successfully installed."
+      - name: Upload extracted project
+        uses: actions/upload-artifact@v4
+        with:
+          name: rose-note-extracted
+          path: ${{ env.PROJECT_ROOT }}
+          if-no-files-found: error
+          retention-days: 7
