@@ -5,21 +5,23 @@ on:
 
 permissions:
   contents: write
-  workflows: write
 
 jobs:
   extract:
     name: Extract Project ZIP
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
 
     steps:
+      # 1. Checkout repository using PAT
       - name: Checkout main
         uses: actions/checkout@v4
         with:
           ref: main
+          token: ${{ secrets.GH_PAT }}
           fetch-depth: 0
 
+      # 2. Verify uploaded ZIP
       - name: Verify source ZIP
         shell: bash
         run: |
@@ -29,6 +31,7 @@ jobs:
 
           echo "Source ZIP found."
 
+      # 3. Extract ZIP
       - name: Extract ZIP safely
         shell: bash
         run: |
@@ -44,26 +47,29 @@ jobs:
           test -f "$TEMP_DIR/rose_note/lib/main.dart"
           test -f "$TEMP_DIR/rose_note/.github/workflows/build_android.yml"
           test -f "$TEMP_DIR/rose_note/scripts/configure_android.py"
+          test -f "$TEMP_DIR/rose_note/scripts/qa_static.py"
+          test -f "$TEMP_DIR/rose_note/scripts/test_android_config.py"
 
           echo "ZIP structure verified."
 
-      - name: Copy project files to repository root
+      # 4. Copy project to repository root
+      - name: Install project files
         shell: bash
         run: |
           set -euo pipefail
 
-          TEMP_DIR="$RUNNER_TEMP/rose_note_extract/rose_note"
+          SOURCE="$RUNNER_TEMP/rose_note_extract/rose_note"
 
-          cp -a "$TEMP_DIR/." .
+          cp -a "$SOURCE/." .
 
           test -f pubspec.yaml
           test -f lib/main.dart
           test -f .github/workflows/build_android.yml
-          test -f scripts/configure_android.py
 
-          echo "Project extracted successfully."
+          echo "Project files installed."
 
-      - name: Remove uploaded ZIP
+      # 5. Remove uploaded ZIP
+      - name: Remove source ZIP
         shell: bash
         run: |
           set -euo pipefail
@@ -72,7 +78,8 @@ jobs:
 
           echo "Source ZIP removed."
 
-      - name: Commit extracted source to main
+      # 6. Configure Git
+      - name: Configure Git
         shell: bash
         run: |
           set -euo pipefail
@@ -80,15 +87,29 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
+      # 7. Commit and push
+      - name: Commit extracted source
+        shell: bash
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}
+        run: |
+          set -euo pipefail
+
           git add -A
 
           if git diff --cached --quiet; then
             echo "No changes to commit."
-          else
-            git commit -m "Install ROSE NOTE source project"
-            git push origin main
+            exit 0
           fi
 
+          git commit -m "Install ROSE NOTE source project"
+
+          git remote set-url origin \
+            "https://x-access-token:${GH_PAT}@github.com/${GITHUB_REPOSITORY}.git"
+
+          git push origin HEAD:main
+
+      # 8. Verify final repository
       - name: Verify final repository structure
         shell: bash
         run: |
@@ -101,4 +122,6 @@ jobs:
           test -f scripts/qa_static.py
           test -f scripts/test_android_config.py
 
-          echo "ROSE NOTE source is installed in main."
+          echo "================================"
+          echo "ROSE NOTE SOURCE INSTALLED"
+          echo "================================"
