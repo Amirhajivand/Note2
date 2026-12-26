@@ -1,0 +1,183 @@
+
+name: ROSE NOTE - Android APK Builder
+
+on:
+  workflow_dispatch:
+
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rose-note-android-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build ROSE NOTE Release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      # ---------------------------------------
+      # 1. Checkout Project
+      # ---------------------------------------
+      - name: Checkout ROSE NOTE Source
+        uses: actions/checkout@v4
+
+      # ---------------------------------------
+      # 2. Verify Project Structure
+      # ---------------------------------------
+      - name: Verify Flutter Project
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          test -f pubspec.yaml
+          test -f lib/main.dart
+          test -f lib/app/rose_app.dart
+          test -f lib/app/app_state.dart
+
+          test -f android/settings.gradle
+          test -f android/app/build.gradle
+          test -f android/gradle/wrapper/gradle-wrapper.properties
+
+          test -d assets/fonts
+          test -f assets/fonts/Vazirmatn-Regular.ttf
+          test -f assets/fonts/Vazirmatn-Medium.ttf
+          test -f assets/fonts/Vazirmatn-Bold.ttf
+
+          test -d assets/data
+          test -f assets/data/iran_holidays.json
+
+          echo "ROSE NOTE project structure verified."
+
+      # ---------------------------------------
+      # 3. Setup Java 17
+      # ---------------------------------------
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      # ---------------------------------------
+      # 4. Setup Flutter
+      # ---------------------------------------
+      - name: Setup Flutter SDK
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      # ---------------------------------------
+      # 5. Verify Build Environment
+      # ---------------------------------------
+      - name: Verify Build Environment
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          flutter --version
+          dart --version
+          java -version
+
+          echo "Build environment verified."
+
+      # ---------------------------------------
+      # 6. Configure Flutter SDK for Gradle
+      # ---------------------------------------
+      - name: Configure Android Local Properties
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          FLUTTER_BIN="$(readlink -f "$(command -v flutter)")"
+          FLUTTER_ROOT="$(dirname "$(dirname "$FLUTTER_BIN")")"
+
+          test -f "$FLUTTER_ROOT/packages/flutter_tools/gradle/build.gradle.kts"
+
+          mkdir -p android
+
+          echo "flutter.sdk=$FLUTTER_ROOT" > android/local.properties
+
+          cat android/local.properties
+
+          test -f android/local.properties
+
+      # ---------------------------------------
+      # 7. Install Dependencies
+      # ---------------------------------------
+      - name: Install Flutter Dependencies
+        run: flutter pub get
+
+      # ---------------------------------------
+      # 8. Verify Dependencies
+      # ---------------------------------------
+      - name: Verify Flutter Dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          test -f pubspec.lock
+          flutter pub deps --style=compact
+
+          echo "Dependencies installed successfully."
+
+      # ---------------------------------------
+      # 9. Build Release APK
+      # ---------------------------------------
+      - name: Build ROSE NOTE Release APK
+        run: flutter build apk --release --no-pub
+
+      # ---------------------------------------
+      # 10. Verify APK
+      # ---------------------------------------
+      - name: Verify Generated APK
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+
+          test -f "$APK"
+          test -s "$APK"
+
+          echo "--------------------------------"
+          echo "ROSE NOTE APK BUILD SUCCESSFUL"
+          echo "--------------------------------"
+
+          ls -lh "$APK"
+
+          sha256sum "$APK"
+
+      # ---------------------------------------
+      # 11. Upload APK Artifact
+      # ---------------------------------------
+      - name: Upload ROSE NOTE APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ROSE-NOTE-Android-APK
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      # ---------------------------------------
+      # 12. Build Summary
+      # ---------------------------------------
+      - name: Build Summary
+        if: success()
+        shell: bash
+        run: |
+          echo "## ROSE NOTE Android Build" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Status: SUCCESS" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "APK: app-release.apk" >> "$GITHUB_STEP_SUMMARY"
+          echo "Package: com.rosenote.rose_note" >> "$GITHUB_STEP_SUMMARY"
+          echo "Version: 1.0.0+1" >> "$GITHUB_STEP_SUMMARY"
+          echo "Platform: Android" >> "$GITHUB_STEP_SUMMARY"
